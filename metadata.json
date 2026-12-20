@@ -1,0 +1,6 @@
+{
+  "name": "Hipe AI",
+  "description": "Meet Hipe — an electric, hyper-intelligent, and charismatic AI companion with voice synthesis, search grounding, visual reasoning, and adaptive vibe modes.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,63 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.4);
+}
+
+/* Ambient glow & animations */
+@keyframes hipe-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+    filter: drop-shadow(0 0 25px rgba(168, 85, 247, 0.45));
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+    filter: drop-shadow(0 0 45px rgba(59, 130, 246, 0.7));
+  }
+}
+
+@keyframes hipe-thinking {
+  0% {
+    transform: rotate(0deg) scale(1.02);
+    filter: drop-shadow(0 0 35px rgba(236, 72, 153, 0.6));
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+    filter: drop-shadow(0 0 50px rgba(56, 189, 248, 0.8));
+  }
+  100% {
+    transform: rotate(360deg) scale(1.02);
+    filter: drop-shadow(0 0 35px rgba(236, 72, 153, 0.6));
+  }
+}
+
+.animate-hipe-idle {
+  animation: hipe-pulse 4s ease-in-out infinite;
+}
+
+.animate-hipe-active {
+  animation: hipe-thinking 3s ease-in-out infinite;
+}
