@@ -14,6 +14,14 @@
           "type": "string",
           "maxLength": 100
         },
+        "fullName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
         "preferredVibe": {
           "type": "string",
           "enum": ["electric", "focus", "creative", "zen", "roast"]
@@ -32,6 +40,34 @@
         "customInstructions": {
           "type": "string",
           "maxLength": 1000
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "premium"]
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["none", "active", "trialing", "past_due", "canceled"]
+        },
+        "stripeCustomerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "emailPreferences": {
+          "type": "object",
+          "description": "Email communication preferences for product updates, tips, and security alerts."
+        },
+        "usage": {
+          "type": "object",
+          "description": "Cumulative account usage metrics (totalMessages, totalTokens, totalSearches, lastActiveAt)."
+        },
+        "termsAcceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "privacyAcceptedAt": {
+          "type": "string",
+          "format": "date-time"
         },
         "createdAt": {
           "type": "string",

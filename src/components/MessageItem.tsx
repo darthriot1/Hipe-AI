@@ -26,7 +26,7 @@ interface MessageItemProps {
   isSynthesizingVoice?: boolean;
 }
 
-export const MessageItem: React.FC<MessageItemProps> = ({
+export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   message,
   isLatest,
   onRegenerate,
@@ -69,6 +69,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   key={idx}
                   src={img.previewUrl || `data:${img.mimeType};base64,${img.data}`}
                   alt={`Attachment ${idx + 1}`}
+                  loading="lazy"
                   className="max-h-48 rounded-lg object-contain border border-neutral-700/80 bg-neutral-950"
                 />
               ))}
@@ -85,6 +86,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     );
   }
 
+  const latencySec = message.meta?.latencyMs ? `${(message.meta.latencyMs / 1000).toFixed(1)}s` : null;
+
   return (
     <div className="flex items-start gap-3 md:gap-4 my-5 animate-in fade-in duration-200">
       <div className="pt-0.5">
@@ -97,8 +100,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
       <div className="flex-1 min-w-0 bg-neutral-900/40 border border-neutral-800/80 rounded-2xl rounded-tl-sm px-4 md:px-5 py-3.5 shadow-sm">
         {/* Unboxed Header Metadata */}
-        <div className="flex items-center justify-between text-xs text-neutral-500 mb-2 select-none">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between text-xs text-neutral-500 mb-2 select-none gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
             <span className="font-semibold text-neutral-200">Hipe</span>
             {vibe && (
               <>
@@ -106,27 +109,48 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 <span className={vibe.color}>{vibe.name}</span>
               </>
             )}
+            {message.usedFallback && message.modelUsed && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  className="text-[11px] text-amber-400/90 font-mono"
+                  title={`Answered via ${message.modelUsed}`}
+                >
+                  via {message.modelUsed}
+                </span>
+              </>
+            )}
+            {latencySec && !message.isStreaming && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-[11px] tabular-nums text-neutral-500">
+                  {latencySec}
+                </span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span className="font-mono text-[11px] tabular-nums">{formattedTime}</span>
           </div>
 
           <div className="flex items-center gap-1 text-neutral-400">
-            <button
-              onClick={handleAudioToggle}
-              disabled={isSynthesizingVoice && !isPlaying}
-              className={`p-1.5 rounded-lg hover:text-neutral-100 hover:bg-neutral-800 transition-colors ${
-                isPlaying ? 'text-cyan-400 bg-cyan-950/40' : ''
-              }`}
-              title={isPlaying ? 'Pause voice' : 'Listen with Hipe voice'}
-            >
-              {isSynthesizingVoice && !isPlaying ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
-              ) : isPlaying ? (
-                <VolumeX className="w-3.5 h-3.5 text-cyan-400" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5" />
-              )}
-            </button>
+            {!message.failed && (
+              <button
+                onClick={handleAudioToggle}
+                disabled={isSynthesizingVoice && !isPlaying}
+                className={`p-1.5 rounded-lg hover:text-neutral-100 hover:bg-neutral-800 transition-colors ${
+                  isPlaying ? 'text-cyan-400 bg-cyan-950/40' : ''
+                }`}
+                title={isPlaying ? 'Pause voice' : 'Listen with Hipe voice'}
+              >
+                {isSynthesizingVoice && !isPlaying ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
+                ) : isPlaying ? (
+                  <VolumeX className="w-3.5 h-3.5 text-cyan-400" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
 
             <button
               onClick={handleCopy}
@@ -148,8 +172,15 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           </div>
         </div>
 
-        {/* Live Google Search Indicator during streaming */}
-        {message.isStreaming && message.isSearching && !message.content && (
+        {/* Live Google Search or Retry/Fallback Status Indicator during streaming */}
+        {message.isStreaming && !message.content && message.statusNote && (
+          <div className="flex items-center gap-2 text-xs text-amber-300/90 py-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>{message.statusNote}</span>
+          </div>
+        )}
+
+        {message.isStreaming && message.isSearching && !message.content && !message.statusNote && (
           <div className="flex items-center gap-2 text-xs text-cyan-400 py-2">
             <Globe className="w-3.5 h-3.5 animate-spin" />
             <span>Searching real-time Google data...</span>
@@ -170,6 +201,14 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             <span>
               Remembered: {message.learnedMemories.join(' · ')}
             </span>
+          </div>
+        )}
+
+        {/* Graceful Web Search Fallback Notice */}
+        {message.meta?.searchFallbackReason && (
+          <div className="mt-3 pt-2 border-t border-neutral-800/60 flex items-center gap-1.5 text-[11px] text-amber-300/90">
+            <Globe className="w-3 h-3 shrink-0" />
+            <span>{message.meta.searchFallbackReason}</span>
           </div>
         )}
 
@@ -196,7 +235,34 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             </div>
           </div>
         )}
+
+        {/* Quiet Token & Routing Metadata Footer */}
+        {!message.isStreaming && !message.failed && message.meta?.totalTokens ? (
+          <div className="mt-2.5 pt-2 border-t border-neutral-800/40 flex items-center gap-2 text-[10px] font-mono text-neutral-500 tabular-nums flex-wrap">
+            {message.meta.taskType && <span className="capitalize">{message.meta.taskType}</span>}
+            {message.meta.totalTokens ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>~{message.meta.totalTokens.toLocaleString()} tok</span>
+              </>
+            ) : null}
+            {message.meta.memoriesTotal && message.meta.memoriesTotal > 0 ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {message.meta.memoriesInjected ?? 0}/{message.meta.memoriesTotal} memories
+                </span>
+              </>
+            ) : null}
+            {message.meta.searchSkippedReason ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span title={message.meta.searchSkippedReason}>search skipped (offline query)</span>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );
-};
+});

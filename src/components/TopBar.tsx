@@ -12,8 +12,8 @@ interface TopBarProps {
   onToggleSearch: () => void;
   isSpeaking: boolean;
   onStopSpeech: () => void;
-  activeView: 'chat' | 'modes' | 'memory';
-  setActiveView: (view: 'chat' | 'modes' | 'memory') => void;
+  activeView: 'chat' | 'modes' | 'memory' | 'diagnostics' | 'account';
+  setActiveView: (view: 'chat' | 'modes' | 'memory' | 'diagnostics' | 'account') => void;
   memoryCount: number;
 }
 

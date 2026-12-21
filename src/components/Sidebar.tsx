@@ -15,6 +15,7 @@ import {
   Brain,
   LogIn,
   User,
+  Activity,
 } from 'lucide-react';
 import { User as FirebaseUser } from 'firebase/auth';
 import { ChatSession, VibeMode, VoiceOption, ThinkingLevel } from '../types.ts';
@@ -40,6 +41,8 @@ interface SidebarProps {
   onExportMarkdown: () => void;
   memoryCount: number;
   onOpenMemoryVault: () => void;
+  onOpenDiagnostics?: () => void;
+  onOpenAccountSettings?: () => void;
   user: FirebaseUser | null;
   onSignIn: () => void;
 }
@@ -64,6 +67,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onExportMarkdown,
   memoryCount,
   onOpenMemoryVault,
+  onOpenDiagnostics,
+  onOpenAccountSettings,
   user,
   onSignIn,
 }) => {
@@ -365,6 +370,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Download className="w-3 h-3" />
               <span>Export</span>
             </button>
+
+            {onOpenDiagnostics && (
+              <button
+                onClick={() => {
+                  onOpenDiagnostics();
+                  if (window.innerWidth < 768) onClose();
+                }}
+                className="flex items-center justify-center gap-1 py-1.5 px-2 rounded text-[11px] font-medium bg-neutral-900 text-neutral-400 border border-neutral-800 hover:text-cyan-300 hover:border-cyan-800/60 transition-colors"
+                title="View backend health, latency, and token diagnostics"
+              >
+                <Activity className="w-3 h-3" />
+              </button>
+            )}
           </div>
 
           {/* Cloud Sync / Google Sign In */}
@@ -372,10 +390,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {user ? (
               <button
                 onClick={() => {
-                  onOpenMemoryVault();
+                  if (onOpenAccountSettings) {
+                    onOpenAccountSettings();
+                  } else {
+                    onOpenMemoryVault();
+                  }
                   if (window.innerWidth < 768) onClose();
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-neutral-900 text-left transition-colors"
+                title="Open Account Settings"
               >
                 <div className="w-6 h-6 rounded-full bg-neutral-800 overflow-hidden shrink-0 flex items-center justify-center">
                   {user.photoURL ? (
@@ -393,7 +416,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="text-xs font-medium text-neutral-200 truncate">
                     {user.displayName || user.email}
                   </div>
-                  <div className="text-[10px] text-neutral-500">Cloud memory synced</div>
+                  <div className="text-[10px] text-neutral-500">Account Settings · Free Plan</div>
                 </div>
               </button>
             ) : (

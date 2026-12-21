@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { ImageAttachment, VibeMode } from '../types.ts';
 import { VIBE_MODES } from '../utils/vibeModes.ts';
+import { compressImageAttachment } from '../utils/memoryUtils.ts';
+import { auth } from '../firebase.ts';
 
 interface InputBarProps {
   onSendMessage: (content: string, images: ImageAttachment[]) => void;
@@ -176,13 +178,24 @@ export const InputBar: React.FC<InputBarProps> = ({
       streamRef.current = mediaStream;
 
       const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${wsProtocol}//${window.location.host}/api/transcribe-live`);
+      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      if (!idToken) {
+        throw new Error('Please sign in to use live microphone voice transcription.');
+      }
+      const ws = new WebSocket(
+        `${wsProtocol}//${window.location.host}/api/transcribe-live?token=${encodeURIComponent(idToken)}`
+      );
       wsRef.current = ws;
 
       const audioCtx = new AudioContext();
       audioCtxRef.current = audioCtx;
       if (audioCtx.state === 'suspended') {
         await audioCtx.resume();
+      }
+      if (!isRecordingRef.current) {
+        audioCtx.close().catch(() => {});
+        mediaStream.getTracks().forEach((t) => t.stop());
+        return;
       }
 
       const source = audioCtx.createMediaStreamSource(mediaStream);
@@ -260,7 +273,13 @@ export const InputBar: React.FC<InputBarProps> = ({
         }
 
         const base64Pcm = encodeResampledPcm16Base64(channelData, audioCtx.sampleRate);
-        wsRef.current.send(JSON.stringify({ audio: base64Pcm }));
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          try {
+            wsRef.current.send(JSON.stringify({ audio: base64Pcm }));
+          } catch {
+            // ignore transient send error during socket teardown
+          }
+        }
       };
     } catch (err: any) {
       console.error('Microphone start error:', err);
@@ -310,30 +329,24 @@ export const InputBar: React.FC<InputBarProps> = ({
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach((file) => {
-      if (!file.type.startsWith('image/')) return;
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result as string;
-        const base64Data = result.split(',')[1];
-        setAttachments((prev) => [
-          ...prev,
-          {
-            data: base64Data,
-            mimeType: file.type,
-            previewUrl: result,
-          },
-        ]);
-      };
-      reader.readAsDataURL(file);
-    });
+    const imageFiles = Array.from(files)
+      .filter((f) => f.type.startsWith('image/'))
+      .slice(0, Math.max(0, 4 - attachments.length));
 
     e.target.value = '';
+
+    for (const file of imageFiles) {
+      try {
+        const compressed = await compressImageAttachment(file);
+        setAttachments((prev) => (prev.length >= 4 ? prev : [...prev, compressed]));
+      } catch (err) {
+        console.warn('Could not process attached image:', err);
+      }
+    }
   };
 
   const removeAttachment = (index: number) => {

@@ -23,12 +23,11 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
+    // Cryptographic UID ownership check (never trusts client-supplied emails or IDs).
+    // Email/password users start with email_verified == false and must initialize their private workspace
+    // immediately after signup; PII isolation is enforced strictly by request.auth.uid == userId.
     function isOwner(userId) {
-      return isVerified() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isValidVibe(vibe) {
@@ -47,6 +46,23 @@ service cloud.firestore {
       return category in ['preference', 'identity', 'project', 'goal', 'fact'];
     }
 
+    function isValidEmailPreferences(prefs) {
+      return prefs is map
+        && prefs.keys().hasOnly(['productUpdates', 'tipsAndGuides', 'securityAlerts'])
+        && (!('productUpdates' in prefs) || prefs.productUpdates is bool)
+        && (!('tipsAndGuides' in prefs) || prefs.tipsAndGuides is bool)
+        && (!('securityAlerts' in prefs) || prefs.securityAlerts is bool);
+    }
+
+    function isValidUsageMap(usage) {
+      return usage is map
+        && usage.keys().hasOnly(['totalMessages', 'totalTokens', 'totalSearches', 'lastActiveAt'])
+        && (!('totalMessages' in usage) || (usage.totalMessages is number && usage.totalMessages >= 0 && usage.totalMessages <= 10000000))
+        && (!('totalTokens' in usage) || (usage.totalTokens is number && usage.totalTokens >= 0 && usage.totalTokens <= 10000000000))
+        && (!('totalSearches' in usage) || (usage.totalSearches is number && usage.totalSearches >= 0 && usage.totalSearches <= 10000000))
+        && (!('lastActiveAt' in usage) || usage.lastActiveAt is timestamp);
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
@@ -54,17 +70,30 @@ service cloud.firestore {
           'autoSearchEnabled', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'userId', 'displayName', 'preferredVibe', 'preferredVoice',
-          'preferredThinkingLevel', 'autoSearchEnabled', 'customInstructions',
+          'userId', 'displayName', 'fullName', 'email',
+          'preferredVibe', 'preferredVoice', 'preferredThinkingLevel',
+          'autoSearchEnabled', 'customInstructions',
+          'plan', 'subscriptionStatus', 'stripeCustomerId',
+          'emailPreferences', 'usage',
+          'termsAcceptedAt', 'privacyAcceptedAt',
           'createdAt', 'updatedAt'
         ])
         && data.userId is string && data.userId == userId && isValidId(data.userId)
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
         && isValidVibe(data.preferredVibe)
         && isValidVoice(data.preferredVoice)
         && isValidThinkingLevel(data.preferredThinkingLevel)
         && data.autoSearchEnabled is bool
         && (!('customInstructions' in data) || (data.customInstructions is string && data.customInstructions.size() <= 1000))
+        && (!('plan' in data) || data.plan in ['free', 'premium'])
+        && (!('subscriptionStatus' in data) || data.subscriptionStatus in ['none', 'active', 'trialing', 'past_due', 'canceled'])
+        && (!('stripeCustomerId' in data) || (data.stripeCustomerId is string && data.stripeCustomerId.size() <= 128))
+        && (!('emailPreferences' in data) || isValidEmailPreferences(data.emailPreferences))
+        && (!('usage' in data) || isValidUsageMap(data.usage))
+        && (!('termsAcceptedAt' in data) || data.termsAcceptedAt is timestamp)
+        && (!('privacyAcceptedAt' in data) || data.privacyAcceptedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -129,22 +158,36 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
 
+      // Users cannot self-assign premium plans or spoof Stripe customer IDs on create
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
+        && (!('plan' in incoming()) || incoming().plan == 'free')
+        && (!('subscriptionStatus' in incoming()) || incoming().subscriptionStatus == 'none')
+        && (!('stripeCustomerId' in incoming()) || incoming().stripeCustomerId == '')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
+      // Action-based update: billing/plan fields & createdAt & userId are strictly immutable from client
       allow update: if isOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'preferredVibe', 'preferredVoice',
-          'preferredThinkingLevel', 'autoSearchEnabled', 'customInstructions', 'updatedAt'
-        ]);
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'fullName', 'email', 'preferredVibe', 'preferredVoice',
+            'preferredThinkingLevel', 'autoSearchEnabled', 'customInstructions',
+            'emailPreferences', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'usage', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'termsAcceptedAt', 'privacyAcceptedAt', 'updatedAt'
+          ])
+        );
 
       allow delete: if isOwner(userId) && isValidId(userId);
 

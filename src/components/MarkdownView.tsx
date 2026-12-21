@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Check, Copy } from 'lucide-react';
 
 interface MarkdownViewProps {
   content: string;
 }
 
-export const MarkdownView: React.FC<MarkdownViewProps> = ({ content }) => {
+export const MarkdownView: React.FC<MarkdownViewProps> = React.memo(({ content }) => {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   const copyToClipboard = (text: string, index: number) => {
@@ -108,17 +108,24 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content }) => {
         parts.push(renderTextDecorations(str.substring(lastIndex, match.index)));
       }
       const label = match[1];
-      const href = match[2];
+      const href = match[2].trim();
+      const isSafeHref = /^(https?:\/\/|mailto:)/i.test(href);
       parts.push(
-        <a
-          key={`link-${match.index}`}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-violet-400 hover:text-violet-300 underline underline-offset-2 transition-colors inline-flex items-center gap-0.5"
-        >
-          {label}
-        </a>
+        isSafeHref ? (
+          <a
+            key={`link-${match.index}`}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-violet-400 hover:text-violet-300 underline underline-offset-2 transition-colors inline-flex items-center gap-0.5"
+          >
+            {label}
+          </a>
+        ) : (
+          <span key={`link-${match.index}`} className="text-neutral-300">
+            {label}
+          </span>
+        )
       );
       lastIndex = linkRegex.lastIndex;
     }
@@ -295,7 +302,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content }) => {
     );
   };
 
-  const blocks = parseBlocks(content);
+  const blocks = useMemo(() => parseBlocks(content), [content]);
 
   return (
     <div className="space-y-1">
@@ -342,4 +349,4 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content }) => {
       })}
     </div>
   );
-};
+});
