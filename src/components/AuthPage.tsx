@@ -223,7 +223,19 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               role="alert"
             >
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>{displayError}</span>
+              <div className="space-y-2 flex-1 min-w-0">
+                <p>{displayError}</p>
+                {displayError.includes('not yet enabled in Firebase Authentication') && mode !== 'forgot' && (
+                  <button
+                    type="button"
+                    onClick={onGoogleSignIn}
+                    disabled={isSubmitting}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-100 font-medium transition-colors cursor-pointer"
+                  >
+                    <span>Use Continue with Google instead</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

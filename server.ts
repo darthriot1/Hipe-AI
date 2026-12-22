@@ -235,6 +235,17 @@ function isHardBillingQuota429(error: unknown, message: string): boolean {
   );
 }
 
+function isDailyQuota429(error: unknown, message: string): boolean {
+  if (!isQuotaError(error, message)) return false;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('requests per day') ||
+    lower.includes('per day on free tier') ||
+    lower.includes('exceeded your current quota') ||
+    /retry in \d+\s*h/i.test(message)
+  );
+}
+
 function isHighDemand503(error: unknown, message: string): boolean {
   const status = getErrorStatus(error, message);
   if (status === 503) return true;
@@ -263,7 +274,8 @@ function isRetryableError(error: unknown, message: string): boolean {
 function formatErrorReason(error: unknown, message: string): string {
   const status = getErrorStatus(error, message);
   if (isHighDemand503(error, message)) return 'high demand (503)';
-  if (status === 429) return 'rate limit (429)';
+  if (isDailyQuota429(error, message)) return 'quota limit (429)';
+  if (status === 429 || isQuotaError(error, message)) return 'rate limit (429)';
   if (
     status === 504 ||
     message.toLowerCase().includes('timeout') ||
@@ -413,17 +425,40 @@ async function runWithRetryAndFallback<T>(
           throw err;
         }
 
-        if (options?.allowSearchHard429Stop && isHardBillingQuota429(err, msg)) {
+        const quota429 = isQuotaError(err, msg);
+        const daily429 = isDailyQuota429(err, msg);
+        const hasNextHealthyModel =
+          mIdx < orderedModels.length - 1 && !isModelCoolingDown(orderedModels[mIdx + 1]);
+
+        if (options?.allowSearchHard429Stop && quota429) {
+          if (daily429 && msg.toLowerCase().includes(model.toLowerCase())) {
+            markModelCooldown(model, 15 * 60_000);
+          }
+          // When Search tool triggers 429, stop immediately so runChatStream(false) handles fallback without delay
           throw err;
         }
 
+        if (quota429) {
+          markModelCooldown(model, daily429 ? 15 * 60_000 : MODEL_COOLDOWN_MS);
+          if (hasNextHealthyModel) {
+            break;
+          }
+          if (isHardBillingQuota429(err, msg)) {
+            throw err;
+          }
+        }
+
         if (!isRetryableError(err, msg)) {
+          if (hasNextHealthyModel && isHardBillingQuota429(err, msg)) {
+            markModelCooldown(model, 15 * 60_000);
+            break;
+          }
           throw err;
         }
 
         if (isHighDemand503(err, msg)) {
           markModelCooldown(model);
-          if (mIdx < orderedModels.length - 1 && !isModelCoolingDown(orderedModels[mIdx + 1])) {
+          if (hasNextHealthyModel) {
             break;
           }
         }

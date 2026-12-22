@@ -168,6 +168,11 @@ export async function loadUserProfile(uid: string): Promise<UserPreferences | nu
   return result ? result.preferences : null;
 }
 
+const inflightInitByUid = new Map<
+  string,
+  Promise<{ preferences: UserPreferences; account: AccountProfile }>
+>();
+
 export async function initializeUserWorkspace(
   uid: string,
   input: {
@@ -177,72 +182,94 @@ export async function initializeUserWorkspace(
     preferences?: Partial<UserPreferences>;
   }
 ): Promise<{ preferences: UserPreferences; account: AccountProfile }> {
-  const path = `users/${uid}`;
-  const docRef = doc(db, 'users', uid);
-  const safeFullName = (input.fullName || '').trim().slice(0, 120);
-  const safeDisplayName = safeFullName.split(/\s+/)[0]?.slice(0, 100) || safeFullName.slice(0, 100);
-  const safeEmail = (input.email || '').trim().slice(0, 254);
-
-  const prefs: UserPreferences = {
-    ...DEFAULT_PREFERENCES,
-    ...input.preferences,
-    displayName: input.preferences?.displayName?.trim().slice(0, 100) || safeDisplayName,
-    customInstructions: (input.preferences?.customInstructions || '').trim().slice(0, 1000),
-  };
-
-  const payload: Record<string, any> = {
-    userId: uid,
-    displayName: prefs.displayName,
-    fullName: safeFullName || prefs.displayName,
-    email: safeEmail,
-    preferredVibe: prefs.preferredVibe,
-    preferredVoice: prefs.preferredVoice,
-    preferredThinkingLevel: prefs.preferredThinkingLevel,
-    autoSearchEnabled: Boolean(prefs.autoSearchEnabled),
-    customInstructions: prefs.customInstructions,
-    plan: 'free',
-    subscriptionStatus: 'none',
-    stripeCustomerId: '',
-    emailPreferences: DEFAULT_EMAIL_PREFERENCES,
-    usage: {
-      totalMessages: 0,
-      totalTokens: 0,
-      totalSearches: 0,
-      lastActiveAt: serverTimestamp(),
-    },
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-
-  if (input.acceptedTerms) {
-    payload.termsAcceptedAt = serverTimestamp();
-    payload.privacyAcceptedAt = serverTimestamp();
+  const existingPromise = inflightInitByUid.get(uid);
+  if (existingPromise) {
+    return existingPromise;
   }
 
-  const t0 = performance.now();
-  try {
-    await setDoc(docRef, payload);
-    recordDbOp('write', performance.now() - t0, true);
-    const now = Date.now();
-    const account: AccountProfile = {
-      uid,
+  const run = (async (): Promise<{ preferences: UserPreferences; account: AccountProfile }> => {
+    const path = `users/${uid}`;
+    const docRef = doc(db, 'users', uid);
+    const safeFullName = (input.fullName || '').trim().slice(0, 120);
+    const safeDisplayName = safeFullName.split(/\s+/)[0]?.slice(0, 100) || safeFullName.slice(0, 100);
+    const safeEmail = (input.email || '').trim().slice(0, 254);
+
+    const prefs: UserPreferences = {
+      ...DEFAULT_PREFERENCES,
+      ...input.preferences,
+      displayName: input.preferences?.displayName?.trim().slice(0, 100) || safeDisplayName,
+      customInstructions: (input.preferences?.customInstructions || '').trim().slice(0, 1000),
+    };
+
+    const payload: Record<string, any> = {
+      userId: uid,
+      displayName: prefs.displayName,
       fullName: safeFullName || prefs.displayName,
       email: safeEmail,
+      preferredVibe: prefs.preferredVibe,
+      preferredVoice: prefs.preferredVoice,
+      preferredThinkingLevel: prefs.preferredThinkingLevel,
+      autoSearchEnabled: Boolean(prefs.autoSearchEnabled),
+      customInstructions: prefs.customInstructions,
       plan: 'free',
       subscriptionStatus: 'none',
-      emailPreferences: { ...DEFAULT_EMAIL_PREFERENCES },
-      usage: { totalMessages: 0, totalTokens: 0, totalSearches: 0, lastActiveAt: now },
-      termsAcceptedAt: input.acceptedTerms ? now : undefined,
-      privacyAcceptedAt: input.acceptedTerms ? now : undefined,
-      createdAt: now,
-      updatedAt: now,
+      stripeCustomerId: '',
+      emailPreferences: DEFAULT_EMAIL_PREFERENCES,
+      usage: {
+        totalMessages: 0,
+        totalTokens: 0,
+        totalSearches: 0,
+        lastActiveAt: serverTimestamp(),
+      },
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     };
-    const record = { preferences: prefs, account };
-    profileCache.set(uid, { value: record, exp: now + CACHE_TTL_MS });
-    return record;
-  } catch (error) {
-    recordDbOp('write', performance.now() - t0, false, (error as Error)?.message);
-    handleFirestoreError(error, OperationType.CREATE, path);
+
+    if (input.acceptedTerms) {
+      payload.termsAcceptedAt = serverTimestamp();
+      payload.privacyAcceptedAt = serverTimestamp();
+    }
+
+    const t0 = performance.now();
+    try {
+      const existingSnap = await getDoc(docRef);
+      if (existingSnap.exists()) {
+        recordDbOp('read', performance.now() - t0, true);
+        const parsed = parseProfileSnapshot(uid, existingSnap.data());
+        profileCache.set(uid, { value: parsed, exp: Date.now() + CACHE_TTL_MS });
+        return parsed;
+      }
+
+      await setDoc(docRef, payload);
+      recordDbOp('write', performance.now() - t0, true);
+      const now = Date.now();
+      const account: AccountProfile = {
+        uid,
+        fullName: safeFullName || prefs.displayName,
+        email: safeEmail,
+        plan: 'free',
+        subscriptionStatus: 'none',
+        emailPreferences: { ...DEFAULT_EMAIL_PREFERENCES },
+        usage: { totalMessages: 0, totalTokens: 0, totalSearches: 0, lastActiveAt: now },
+        termsAcceptedAt: input.acceptedTerms ? now : undefined,
+        privacyAcceptedAt: input.acceptedTerms ? now : undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const record = { preferences: prefs, account };
+      profileCache.set(uid, { value: record, exp: now + CACHE_TTL_MS });
+      return record;
+    } catch (error) {
+      recordDbOp('write', performance.now() - t0, false, (error as Error)?.message);
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  })();
+
+  inflightInitByUid.set(uid, run);
+  try {
+    return await run;
+  } finally {
+    inflightInitByUid.delete(uid);
   }
 }
 
@@ -317,18 +344,28 @@ export async function updateAccountDetails(
 
   const t0 = performance.now();
   try {
+    const cached = profileCache.get(uid);
+    const existsKnown = cached ? cached.value !== null : undefined;
+    const exists = existsKnown !== undefined ? existsKnown : (await getDoc(docRef)).exists();
+    if (!exists) {
+      await initializeUserWorkspace(uid, {
+        fullName: patch.fullName || patch.displayName || 'Friend',
+        email: patch.email || '',
+      });
+    }
+
     await updateDoc(docRef, payload);
     recordDbOp('write', performance.now() - t0, true);
-    const cached = profileCache.get(uid);
-    if (cached?.value) {
+    const refreshedCache = profileCache.get(uid);
+    if (refreshedCache?.value) {
       profileCache.set(uid, {
         value: {
           preferences: {
-            ...cached.value.preferences,
+            ...refreshedCache.value.preferences,
             ...(patch.displayName !== undefined ? { displayName: payload.displayName } : {}),
           },
           account: {
-            ...cached.value.account,
+            ...refreshedCache.value.account,
             ...(patch.fullName !== undefined ? { fullName: payload.fullName } : {}),
             ...(patch.email !== undefined ? { email: payload.email } : {}),
             ...(patch.emailPreferences !== undefined ? { emailPreferences: payload.emailPreferences } : {}),

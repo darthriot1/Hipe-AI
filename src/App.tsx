@@ -102,6 +102,15 @@ function mapAuthError(err: any, fallback: string): string {
   if (code === 'auth/popup-blocked') {
     return 'Popup was blocked by your browser. Allow popups for this site and try again.';
   }
+  if (code === 'auth/cancelled-popup-request') {
+    return 'Sign-in popup was cancelled because another sign-in request started.';
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return 'An account already exists with this email using a different sign-in method.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'This preview domain is not authorized for Google Sign-In in Firebase Console yet.';
+  }
   return msg || fallback;
 }
 
@@ -462,11 +471,6 @@ export default function App() {
       const cred = await createUserWithEmailAndPassword(auth, input.email, input.password);
       await updateProfile(cred.user, { displayName: input.fullName.trim() }).catch(() => {});
       await sendEmailVerification(cred.user).catch(() => {});
-      await initializeUserWorkspace(cred.user.uid, {
-        fullName: input.fullName.trim(),
-        email: input.email,
-        acceptedTerms: true,
-      }).catch(() => {});
     } catch (err: any) {
       pendingSignupNameRef.current = null;
       const msg = mapAuthError(err, 'Could not create your account.');
@@ -1147,6 +1151,10 @@ export default function App() {
           // Persist completed assistant message & cumulative usage to Firestore
           if (user) {
             try {
+              await ensureSessionDoc(user.uid, {
+                ...currentSession,
+                title: provisionalTitle,
+              });
               await createMessageDoc(user.uid, targetSessionId, {
                 ...assistantMessage,
                 content: finalContent,
